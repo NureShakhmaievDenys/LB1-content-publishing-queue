@@ -1,0 +1,8 @@
+Functional Requirement,User Story and Acceptance Criteria,Component and API,Future test
+FR-01,US-01 AC-01-01 AC-01-02,Routes Schemas Service Database; POST /articles,test_create_article_defaults; test_reject_short_trimmed_title
+FR-02,US-02 AC-02-01 AC-02-02,Service Database; GET /articles; GET /articles/{id},test_filter_status_and_priority; test_empty_filter_result
+FR-03,US-03 AC-03-01 AC-03-02,Routes Schemas Service Database; PATCH /articles/{id},test_patch_preserves_omitted_fields; test_patch_is_atomic
+FR-04,US-04 AC-04-01 AC-04-02,Service; PATCH /articles/{id}/status,test_draft_to_in_review; test_published_cannot_return_to_draft
+FR-05,US-05 AC-05-01 AC-05-02,Schemas Service Database; PATCH /articles/{id}; GET /editors,test_assign_known_editor; test_unassign_editor
+FR-06,US-06 AC-06-01 AC-06-02,Routes Schemas Service Database; POST and GET /articles/{id}/comments,test_create_comment_with_author; test_reject_blank_comment
+FR-07,US-07 AC-07-01 AC-07-02,Database Routes; GET /health; all write endpoints,test_data_survives_restart; test_invalid_request_does_not_mutate_database
