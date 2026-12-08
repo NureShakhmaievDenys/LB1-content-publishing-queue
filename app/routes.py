@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from typing import Annotated
 
+from fastapi import APIRouter, HTTPException, Path, Request
+
+from app import services
 from app.database import connect
-from app.schemas import EditorResponse
+from app.schemas import CommentCreate, CommentResponse, EditorResponse
+from app.services import ArticleNotFoundError
 
 router = APIRouter()
 
@@ -25,3 +29,44 @@ def list_editors(request: Request) -> list[EditorResponse]:
         ).fetchall()
     return [EditorResponse(id=row["id"], name=row["name"]) for row in rows]
 
+
+
+# --- Зріз C: коментарі ---
+
+ArticleId = Annotated[int, Path(gt=0)]
+
+
+def _article_not_found(error: ArticleNotFoundError) -> HTTPException:
+    return HTTPException(
+        status_code=404,
+        detail={"resource": "article", "id": error.article_id},
+    )
+
+
+@router.post(
+    "/articles/{article_id}/comments",
+    status_code=201,
+    response_model=CommentResponse,
+)
+def create_comment(
+    article_id: ArticleId, payload: CommentCreate, request: Request
+) -> dict:
+    """Додає коментар до наявного Article, зокрема PUBLISHED."""
+    try:
+        return services.create_comment(
+            request.app.state.db_path, article_id, payload.author_id, payload.text
+        )
+    except ArticleNotFoundError as error:
+        raise _article_not_found(error) from error
+
+
+@router.get(
+    "/articles/{article_id}/comments",
+    response_model=list[CommentResponse],
+)
+def list_comments(article_id: ArticleId, request: Request) -> list[dict]:
+    """Повертає коментарі Article у порядку створення."""
+    try:
+        return services.list_comments(request.app.state.db_path, article_id)
+    except ArticleNotFoundError as error:
+        raise _article_not_found(error) from error
