@@ -12,7 +12,19 @@ Skill `tracker-slice` збережено у `.agents/skills/tracker-slice/`. П�
 
 ## Реалізація та перевірки
 
-Заповнюється після реалізації вертикальних зрізів A–D: фактичні команди pytest і Ruff, результати тестів, AI-draft і зміни Skill v0 → v1.
+Створено базовий каркас: SQLite-ініціалізація, фіксований довідник Editor, `GET /health`, `GET /editors` і фабрика `create_app(db_path)`. Тести використовують `tmp_path`, а не `data/app.db`.
+
+Фактичні перевірки базового каркаса:
+
+```text
+python -m pytest tests -q
+3 passed
+
+python -m ruff check app tests --select E4,E7,E9,F,I
+All checks passed!
+```
+
+Після реалізації зрізів A–D сюди додаються їхні результати, AI-draft і зміни Skill v0 → v1.
 
 ## Мікроексперимент
 
