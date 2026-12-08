@@ -1,6 +1,27 @@
-# Лабораторна робота 1 — Mini Content Publishing Queue
+# Mini Content Publishing Queue
 
-Тема: локальний сервіс для ведення черги редакційних матеріалів. У ЛР1 код не пишеться: команда готує погоджену специфікацію, архітектуру, API-контракт і план майбутніх тестів.
+Локальний REST-сервіс для ведення черги редакційних матеріалів. У ЛР1 підготовлено специфікацію, а в ЛР2 реалізується API з SQLite і тестами.
+
+## Локальний запуск
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install fastapi uvicorn pydantic httpx pytest ruff
+python -m uvicorn app.main:app --reload --host 127.0.0.1
+```
+
+Після запуску документація API доступна за адресою `http://127.0.0.1:8000/docs`.
+
+## Перевірки
+
+```powershell
+python -m pytest -q
+python -m ruff check app tests --select E4,E7,E9,F,I
+```
+
+Тести використовують окрему тимчасову SQLite-базу й не торкаються `data/app.db`.
 
 ## Що здати
 
