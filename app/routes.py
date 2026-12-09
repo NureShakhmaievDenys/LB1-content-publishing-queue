@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, HTTPException, Request, status
 
 from app.database import connect
@@ -70,8 +72,12 @@ async def create_article_route(request: Request) -> ArticleResponse:
 
 
 @router.get("/articles", response_model=list[ArticleResponse])
-def list_articles_route(request: Request) -> list[ArticleResponse]:
-    return list_articles(request.app.state.db_path)
+def list_articles_route(
+    request: Request,
+    status: Literal["DRAFT", "IN_REVIEW", "PUBLISHED"] | None = None,
+    priority: Literal["low", "normal", "high"] | None = None,
+) -> list[ArticleResponse]:
+    return list_articles(request.app.state.db_path, status=status, priority=priority)
 
 
 @router.get("/articles/{id}", response_model=ArticleResponse)
