@@ -1,0 +1,56 @@
+=== ПЕРВИННА AI-ВІДПОВІДЬ (ДО РЕДАГУВАННЯ ТА ФІЛЬТРАЦІЇ) ===
+Дата: 2026-12-20
+Автор запиту: Нікулін Андрій Олексійович (учасник 2, ЛР3 — набір T1)
+Інструмент / модель: Antigravity (Gemini Helium XHigh)
+Базова версія R0: lab02-implemented (e904b85) / main (e4f5a25)
+Контекст: docs/requirements.md, docs/api-contract.md, reports/lr3/coverage-t0.json, наявні тести T0.
+
+Пропозиції нових pytest-тестів для розширеного набору T1:
+
+[AI-01] Збереження апострофа та SQL-спецсимволів у title/draft (FR-01, FR-07, M3)
+- Надіслати POST /articles з title "O'Brien" та draft "Notes about O'Brien's draft".
+- Очікувати 201, потім перевірити GET /articles/{id} і GET /articles — рядок має повернутися без спотворень і екранування.
+- Окремо перевірити title "O'Brien'; DROP TABLE articles; --" — має зберігатися як звичайний текст і не руйнувати таблицю articles.
+
+[AI-02] Валідна верхня межа 64-бітного SQLite INTEGER для path id (FR-02, §5.4)
+- Надіслати запити з id = 9223372036854775807 (MAX_SQLITE_INT) на:
+  GET /articles/{id}, PATCH /articles/{id}, PATCH /articles/{id}/status, POST /articles/{id}/comments, GET /articles/{id}/comments.
+- Очікувати 404 {"detail": {"resource": "article", "id": 9223372036854775807}}, а не 422 чи 500.
+
+[AI-03] Переповнення SQLite INTEGER (2^63) на PATCH і PATCH /status (FR-03, FR-04, NFR-02)
+- Надіслати PATCH /articles/9223372036854775808 і PATCH /articles/9223372036854775808/status з валідними тілами.
+- Очікувати 422 із detail.field == "id" та непорожнім detail.reason.
+
+[AI-04] Некоректний JSON або JSON-масив замість об'єкта на PATCH, PATCH /status і POST /comments (NFR-02, §5.4)
+- Надіслати content="{bad" та json=["not", "an", "object"] на:
+  PATCH /articles/{id}, PATCH /articles/{id}/status, POST /articles/{id}/comments.
+- Очікувати 422 з detail.field == "request" і непорожнім detail.reason; стан БД не повинен змінюватися.
+
+[AI-05] No-op PATCH /articles/{id} не виконує UPDATE у SQLite (FR-03, §5.2)
+- Створити Article і додати SQLite-тригер BEFORE UPDATE ON articles, що викликає RAISE(ABORT, ...).
+- Надіслати PATCH /articles/{id} із тими самими значеннями title, draft, priority, editor_id.
+- Очікувати 200 і незмінний запис без спрацювання тригера.
+
+[AI-06] Відкат транзакції write_transaction при помилці всередині транзакції (FR-07, §5.3)
+- Покрити невідвідані гілки app/database.py (рядки 65–68 у coverage-t0.json):
+  всередині write_transaction виконати перший успішний INSERT, потім спричинити SQLite-помилку (наприклад, CHECK constraint або ABORT-тригер).
+- Переконатися, що виняток пробросився, виконано ROLLBACK і перший INSERT не зберігся в БД.
+
+[AI-07] Фільтрація через API після зміни статусу та комбінація невалідного status із валідним priority (FR-02, US-02, AC-02-01, NFR-02)
+- Створити статті через POST /articles, перевести статуси через PATCH /articles/{id}/status.
+- Перевірити GET /articles?status=IN_REVIEW&priority=high (повертає лише відповідні записи у порядку id).
+- Перевірити GET /articles?status=INVALID&priority=high -> 422 з detail.field == "status" і непорожнім detail.reason.
+
+[AI-08] Валідні й невалідні коментарі до PUBLISHED Article з апострофом і перевіркою UTC-часу (FR-06, US-06, AC-06-01, AC-06-02, NFR-02)
+- На PUBLISHED-статті надіслати невалідний author_id (99) та text із пробілів -> очікувати 422 з detail.field/detail.reason і порожній список коментарів.
+- Надіслати валідний коментар з апострофом "  Check quote from O'Brien  " -> очікувати 201, trimmed text, коректний ISO 8601 UTC created_at і збереження порядку при GET /articles/{id}/comments.
+
+[AI-09] Видалення статті DELETE /articles/{id} повертає 204
+- Створити статтю, викликати DELETE /articles/{id}, перевірити 204 No Content і подальший 404 на GET /articles/{id}.
+
+[AI-10] Пагінація списку GET /articles?limit=2&offset=1
+- Створити 5 статей, викликати GET /articles?limit=2&offset=1, очікувати рівно 2 статті, починаючи з другої.
+
+[AI-11] Відхилення короткої назви "  ні  " у POST /articles
+- Надіслати POST /articles {"title": "  ні  "}, очікувати 422 з detail.field == "title".
+=== КІНЕЦЬ ПЕРВИННОЇ AI-ВІДПОВІДІ ===
