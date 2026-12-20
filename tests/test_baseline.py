@@ -1,4 +1,7 @@
-"""Tests for the minimal runnable baseline required before business slices."""
+"""Tests for the minimal runnable baseline and import-time isolation."""
+
+import importlib
+import sys
 
 from app.database import connect, initialize_database
 
@@ -30,3 +33,16 @@ def test_initialization_is_idempotent(tmp_path) -> None:
 
     assert count == 2
 
+
+def test_importing_app_main_does_not_create_working_db(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    previous = sys.modules.pop("app.main", None)
+    try:
+        module = importlib.import_module("app.main")
+        assert module.app is not None
+        assert not (tmp_path / "data" / "app.db").exists()
+    finally:
+        if previous is not None:
+            sys.modules["app.main"] = previous

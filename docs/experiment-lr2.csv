@@ -1,2 +1,3 @@
 task,participant,mode,skill_active,total_minutes,initial_test_result,meaningful_revisions,tool_or_model,notes
-matches_priority,Свідерський Олександр Геннадійович,AI,yes,,passed (32 passed),0,Claude Code (Claude Opus 5.5),Агентний режим; план підтверджено до змін; total_minutes заповнити за фактичним часом
+matches_status,Нікулін Андрій Олексійович,post-review fix,no,,passed (16 passed),0,Antigravity (Gemini Helium High),Додано після рецензії ЛР2 як парний предикат до matches_priority; інтегровано в list_articles; час не замірявся (post-review виправлення)
+matches_priority,Свідерський Олександр Геннадійович,AI,yes,,passed (16 passed),0,Claude Code (Claude Opus 5.5),Агентний режим; план підтверджено до змін; інтегровано в list_articles; total_minutes не зафіксовано під час первинного виконання

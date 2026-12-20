@@ -1,8 +1,10 @@
-"""SQLite connection, schema initialization, and parameterized queries."""
+"""SQLite connection, schema initialization, and parameterized repository queries."""
 
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +36,12 @@ CREATE TABLE IF NOT EXISTS comments (
 DEFAULT_EDITORS = ((1, "Editor A"), (2, "Editor B"))
 
 ARTICLE_COLUMNS = "id, title, draft, status, priority, editor_id, created_at"
+_PATCH_ASSIGNMENTS = {
+    "title": "title = ?",
+    "draft": "draft = ?",
+    "priority": "priority = ?",
+    "editor_id": "editor_id = ?",
+}
 
 
 def connect(db_path: str | Path) -> sqlite3.Connection:
@@ -44,28 +52,50 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
     return connection
 
 
+@contextmanager
+def write_transaction(db_path: str | Path) -> Iterator[sqlite3.Connection]:
+    """Open an explicit BEGIN IMMEDIATE transaction before any read or write."""
+    connection = sqlite3.connect(db_path, isolation_level=None)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys = ON")
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        yield connection
+        connection.execute("COMMIT")
+    except Exception:
+        if connection.in_transaction:
+            connection.execute("ROLLBACK")
+        raise
+    finally:
+        connection.close()
+
+
 def initialize_database(db_path: str | Path) -> None:
     """Create tables and seed the fixed editor directory without resetting data."""
     path = Path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with connect(path) as connection:
+    connection = connect(path)
+    try:
         connection.executescript(SCHEMA)
-        connection.executemany(
-            "INSERT OR IGNORE INTO editors (id, name) VALUES (?, ?)",
-            DEFAULT_EDITORS,
-        )
+        with connection:
+            connection.executemany(
+                "INSERT OR IGNORE INTO editors (id, name) VALUES (?, ?)",
+                DEFAULT_EDITORS,
+            )
+    finally:
+        connection.close()
 
 
-def _row_to_article_dict(row: sqlite3.Row) -> dict[str, Any]:
-    return {
-        "id": row["id"],
-        "title": row["title"],
-        "draft": row["draft"],
-        "status": row["status"],
-        "priority": row["priority"],
-        "editor_id": row["editor_id"],
-        "created_at": row["created_at"],
-    }
+def fetch_all_editors(db_path: str | Path) -> list[dict[str, Any]]:
+    """Return the fixed editor directory ordered by ascending id."""
+    connection = connect(db_path)
+    try:
+        rows = connection.execute(
+            "SELECT id, name FROM editors ORDER BY id ASC"
+        ).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        connection.close()
 
 
 def insert_article(
@@ -78,27 +108,23 @@ def insert_article(
     editor_id: int | None,
     created_at: str,
 ) -> dict[str, Any]:
-    """Insert a new article in a single SQLite transaction and return the stored row."""
-    connection = connect(db_path)
-    try:
-        with connection:
-            cursor = connection.execute(
-                """
-                INSERT INTO articles (title, draft, status, priority, editor_id, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (title, draft, status, priority, editor_id, created_at),
-            )
-            article_id = cursor.lastrowid
-            row = connection.execute(
-                f"SELECT {ARTICLE_COLUMNS} FROM articles WHERE id = ?",
-                (article_id,),
-            ).fetchone()
-        if row is None:
-            raise RuntimeError("Failed to read inserted article")
-        return _row_to_article_dict(row)
-    finally:
-        connection.close()
+    """Insert a new article in a single BEGIN IMMEDIATE transaction."""
+    with write_transaction(db_path) as connection:
+        cursor = connection.execute(
+            """
+            INSERT INTO articles (title, draft, status, priority, editor_id, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (title, draft, status, priority, editor_id, created_at),
+        )
+        article_id = cursor.lastrowid
+        row = connection.execute(
+            f"SELECT {ARTICLE_COLUMNS} FROM articles WHERE id = ?",
+            (article_id,),
+        ).fetchone()
+    if row is None:
+        raise RuntimeError("Failed to read inserted article")
+    return dict(row)
 
 
 def fetch_all_articles(db_path: str | Path) -> list[dict[str, Any]]:
@@ -108,7 +134,7 @@ def fetch_all_articles(db_path: str | Path) -> list[dict[str, Any]]:
         rows = connection.execute(
             f"SELECT {ARTICLE_COLUMNS} FROM articles ORDER BY id ASC"
         ).fetchall()
-        return [_row_to_article_dict(row) for row in rows]
+        return [dict(row) for row in rows]
     finally:
         connection.close()
 
@@ -123,6 +149,133 @@ def fetch_article_by_id(
             f"SELECT {ARTICLE_COLUMNS} FROM articles WHERE id = ?",
             (article_id,),
         ).fetchone()
-        return _row_to_article_dict(row) if row is not None else None
+        return dict(row) if row is not None else None
+    finally:
+        connection.close()
+
+
+def update_article_fields(
+    db_path: str | Path,
+    article_id: int,
+    updates: Mapping[str, str | int | None],
+) -> tuple[str, dict[str, Any] | None]:
+    """Atomically validate state and patch article fields inside one transaction."""
+    with write_transaction(db_path) as connection:
+        row = connection.execute(
+            f"SELECT {ARTICLE_COLUMNS} FROM articles WHERE id = ?",
+            (article_id,),
+        ).fetchone()
+        if row is None:
+            return ("not_found", None)
+        if row["status"] == "PUBLISHED":
+            return ("published", None)
+        if "editor_id" in updates and updates["editor_id"] is not None:
+            editor = connection.execute(
+                "SELECT id FROM editors WHERE id = ?",
+                (updates["editor_id"],),
+            ).fetchone()
+            if editor is None:
+                return ("invalid_editor", None)
+        if all(row[key] == value for key, value in updates.items()):
+            return ("ok", dict(row))
+        assignments = ", ".join(_PATCH_ASSIGNMENTS[key] for key in updates)
+        connection.execute(
+            f"UPDATE articles SET {assignments} WHERE id = ?",
+            [*updates.values(), article_id],
+        )
+        updated = connection.execute(
+            f"SELECT {ARTICLE_COLUMNS} FROM articles WHERE id = ?",
+            (article_id,),
+        ).fetchone()
+    if updated is None:
+        raise RuntimeError("Failed to read updated article")
+    return ("ok", dict(updated))
+
+
+def update_article_status(
+    db_path: str | Path,
+    article_id: int,
+    new_status: str,
+    allowed_transitions: Mapping[str, frozenset[str]],
+) -> tuple[str, dict[str, Any] | str | None]:
+    """Atomically read current status, check transition, and update in one transaction."""
+    with write_transaction(db_path) as connection:
+        row = connection.execute(
+            f"SELECT {ARTICLE_COLUMNS} FROM articles WHERE id = ?",
+            (article_id,),
+        ).fetchone()
+        if row is None:
+            return ("not_found", None)
+        current_status = row["status"]
+        if new_status == current_status:
+            return ("ok", dict(row))
+        if new_status not in allowed_transitions[current_status]:
+            return ("forbidden_transition", current_status)
+        connection.execute(
+            "UPDATE articles SET status = ? WHERE id = ? AND status = ?",
+            (new_status, article_id, current_status),
+        )
+        updated = connection.execute(
+            f"SELECT {ARTICLE_COLUMNS} FROM articles WHERE id = ?",
+            (article_id,),
+        ).fetchone()
+    if updated is None:
+        raise RuntimeError("Failed to read article after status change")
+    return ("ok", dict(updated))
+
+
+def insert_comment(
+    db_path: str | Path,
+    article_id: int,
+    author_id: int,
+    text: str,
+    created_at: str,
+) -> dict[str, Any] | None:
+    """Verify article existence and insert a comment in one BEGIN IMMEDIATE transaction."""
+    with write_transaction(db_path) as connection:
+        exists = connection.execute(
+            "SELECT 1 FROM articles WHERE id = ?",
+            (article_id,),
+        ).fetchone()
+        if exists is None:
+            return None
+        cursor = connection.execute(
+            """
+            INSERT INTO comments (article_id, author_id, text, created_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (article_id, author_id, text, created_at),
+        )
+        return {
+            "id": cursor.lastrowid,
+            "article_id": article_id,
+            "author_id": author_id,
+            "text": text,
+            "created_at": created_at,
+        }
+
+
+def fetch_comments_by_article_id(
+    db_path: str | Path, article_id: int
+) -> list[dict[str, Any]] | None:
+    """Return comments for an article ordered by id, or None if article is missing."""
+    connection = connect(db_path)
+    try:
+        exists = connection.execute(
+            "SELECT 1 FROM articles WHERE id = ?",
+            (article_id,),
+        ).fetchone()
+        if exists is None:
+            return None
+        rows = connection.execute(
+            """
+            SELECT id, article_id, author_id, text, created_at
+            FROM comments
+            WHERE article_id = ?
+            ORDER BY id ASC
+            """,
+            (article_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
     finally:
         connection.close()

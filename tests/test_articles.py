@@ -600,7 +600,10 @@ def test_get_article_not_found_returns_404(client: TestClient) -> None:
     assert response.json() == {"detail": {"resource": "article", "id": 99}}
 
 
-@pytest.mark.parametrize("raw_id", ["0", "-1", "abc", "1.5"])
+@pytest.mark.parametrize(
+    "raw_id",
+    ["0", "-1", "abc", "1.5", "9223372036854775808", "999999999999999999999999"],
+)
 def test_get_article_invalid_id_returns_422(
     client: TestClient, raw_id: str
 ) -> None:
@@ -700,22 +703,28 @@ def test_filter_without_matches_returns_empty_list(client) -> None:
 
 
 @pytest.mark.parametrize(
-    "params",
+    ("params", "expected_field"),
     [
-        {"status": "draft"},
-        {"status": "DONE"},
-        {"status": ""},
-        {"priority": "HIGH"},
-        {"priority": "urgent"},
-        {"status": "DRAFT", "priority": "critical"},
+        ({"status": "draft"}, "status"),
+        ({"status": "DONE"}, "status"),
+        ({"status": ""}, "status"),
+        ({"priority": "HIGH"}, "priority"),
+        ({"priority": "urgent"}, "priority"),
+        ({"status": "DRAFT", "priority": "critical"}, "priority"),
     ],
 )
-def test_invalid_filter_value_returns_422(client, params) -> None:
+def test_invalid_filter_value_returns_422(
+    client, params, expected_field: str
+) -> None:
     seed_articles(client)
 
     response = client.get("/articles", params=params)
 
     assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert isinstance(detail, dict)
+    assert detail["field"] == expected_field
+    assert isinstance(detail["reason"], str) and detail["reason"]
 
 
 def test_invalid_filter_does_not_change_data(client) -> None:
@@ -725,3 +734,64 @@ def test_invalid_filter_does_not_change_data(client) -> None:
     client.get("/articles", params={"priority": "HIGH"})
 
     assert client.get("/articles").json() == before
+
+
+def test_openapi_documents_all_write_request_bodies(client) -> None:
+    schema = client.get("/openapi.json").json()
+    paths = schema["paths"]
+
+    for path, method in (
+        ("/articles", "post"),
+        ("/articles/{id}", "patch"),
+        ("/articles/{id}/status", "patch"),
+        ("/articles/{id}/comments", "post"),
+    ):
+        operation = paths[path][method]
+        assert "requestBody" in operation
+        content = operation["requestBody"]["content"]["application/json"]
+        assert "schema" in content
+
+
+def test_status_change_uses_single_begin_immediate_transaction(
+    client, monkeypatch
+) -> None:
+    import sqlite3 as real_sqlite3
+
+    db_path = client.app.state.db_path
+    article_id = _seed_article(db_path, status="DRAFT")
+    statements: list[str] = []
+
+    class TracingConnection(real_sqlite3.Connection):
+        def execute(self, sql, parameters=()):
+            statements.append(sql.strip().split()[0].upper() + ":" + " ".join(sql.split()[:3]))
+            return super().execute(sql, parameters)
+
+    real_connect = real_sqlite3.connect
+
+    def tracing_connect(*args, **kwargs):
+        kwargs["factory"] = TracingConnection
+        return real_connect(*args, **kwargs)
+
+    monkeypatch.setattr("app.database.sqlite3.connect", tracing_connect)
+
+    response = client.patch(
+        f"/articles/{article_id}/status", json={"status": "IN_REVIEW"}
+    )
+
+    assert response.status_code == 200
+    begin_idx = next(i for i, s in enumerate(statements) if s.startswith("BEGIN:"))
+    select_idx = next(i for i, s in enumerate(statements) if s.startswith("SELECT:"))
+    update_idx = next(i for i, s in enumerate(statements) if s.startswith("UPDATE:"))
+    commit_idx = next(i for i, s in enumerate(statements) if s.startswith("COMMIT:"))
+    assert begin_idx < select_idx < update_idx < commit_idx
+
+
+def test_unassign_editor_on_published_article_returns_409(client) -> None:
+    db_path = client.app.state.db_path
+    article_id = _seed_article(db_path, status="PUBLISHED", editor_id=1)
+
+    response = client.patch(f"/articles/{article_id}", json={"editor_id": None})
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["field"] == "status"
+    assert _fetch_article(db_path, article_id)["editor_id"] == 1

@@ -1,21 +1,33 @@
-"""Schemas and validation for the publishing queue."""
+"""Schemas and validation for Mini Content Publishing Queue."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, StrictInt, StrictStr, field_validator
+from fastapi.exceptions import RequestValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    StrictInt,
+    StrictStr,
+    field_validator,
+    model_validator,
+)
 
 ALLOWED_PRIORITIES = ("low", "normal", "high")
 ALLOWED_STATUSES = ("DRAFT", "IN_REVIEW", "PUBLISHED")
 ALLOWED_EDITOR_IDS = (1, 2)
 ARTICLE_FIELDS = frozenset({"title", "draft", "priority", "editor_id"})
+MAX_SQLITE_INT = (1 << 63) - 1
+
 PriorityLiteral = Literal["low", "normal", "high"]
 StatusLiteral = Literal["DRAFT", "IN_REVIEW", "PUBLISHED"]
 
 
 class SchemaValidationError(ValueError):
+    """Structured input validation error mapped to HTTP 422."""
+
     def __init__(self, field: str, reason: str) -> None:
         super().__init__(reason)
         self.field, self.reason = field, reason
@@ -31,11 +43,103 @@ class EditorResponse(BaseModel):
 
 
 class ArticleCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    title: str
-    draft: str = ""
+    """Request body schema for POST /articles."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: StrictStr
+    draft: StrictStr = ""
     priority: PriorityLiteral = "normal"
-    editor_id: int | None = None
+    editor_id: StrictInt | None = None
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def check_title(cls, value: Any) -> str:
+        return _title(value)
+
+    @field_validator("draft", mode="before")
+    @classmethod
+    def check_draft(cls, value: Any) -> str:
+        return _draft(value)
+
+    @field_validator("priority", mode="before")
+    @classmethod
+    def check_priority(cls, value: Any) -> PriorityLiteral:
+        return _priority(value)
+
+    @field_validator("editor_id", mode="before")
+    @classmethod
+    def check_editor_id(cls, value: Any) -> int | None:
+        return _editor(value)
+
+
+class ArticlePatchRequest(BaseModel):
+    """Request body schema for PATCH /articles/{id}."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: StrictStr | None = None
+    draft: StrictStr | None = None
+    priority: PriorityLiteral | None = None
+    editor_id: StrictInt | None = None
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def check_title(cls, value: Any) -> str:
+        if value is None:
+            raise ValueError("must not be null")
+        return _title(value)
+
+    @field_validator("draft", mode="before")
+    @classmethod
+    def check_draft(cls, value: Any) -> str:
+        if value is None:
+            raise ValueError("must not be null")
+        return _draft(value)
+
+    @field_validator("priority", mode="before")
+    @classmethod
+    def check_priority(cls, value: Any) -> PriorityLiteral:
+        if value is None:
+            raise ValueError("must not be null")
+        return _priority(value)
+
+    @field_validator("editor_id", mode="before")
+    @classmethod
+    def check_editor_id(cls, value: Any) -> int | None:
+        return _editor(value)
+
+    @model_validator(mode="after")
+    def check_not_empty(self) -> ArticlePatchRequest:
+        if not self.model_fields_set:
+            raise ValueError("patch body must not be empty")
+        return self
+
+    def to_patch(self) -> ArticlePatch:
+        updates = {
+            name: getattr(self, name)
+            for name in ("title", "draft", "priority", "editor_id")
+            if name in self.model_fields_set
+        }
+        return ArticlePatch(updates=updates)
+
+
+class StatusChangeRequest(BaseModel):
+    """Request body schema for PATCH /articles/{id}/status."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: StatusLiteral
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def check_status(cls, value: Any) -> StatusLiteral:
+        if not isinstance(value, str) or value not in ALLOWED_STATUSES:
+            raise ValueError("must be one of: DRAFT, IN_REVIEW, PUBLISHED")
+        return value  # type: ignore[return-value]
+
+    def to_change(self) -> StatusChange:
+        return StatusChange(status=self.status)
 
 
 class ArticleResponse(BaseModel):
@@ -50,20 +154,29 @@ class ArticleResponse(BaseModel):
 
 
 class CommentCreate(BaseModel):
+    """Request body schema for POST /articles/{id}/comments."""
+
     model_config = ConfigDict(extra="forbid")
+
     author_id: StrictInt
     text: StrictStr
 
-    @field_validator("author_id")
+    @field_validator("author_id", mode="before")
     @classmethod
-    def known_author(cls, value: int) -> int:
-        if value not in ALLOWED_EDITOR_IDS:
+    def known_author(cls, value: Any) -> int:
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int)
+            or value not in ALLOWED_EDITOR_IDS
+        ):
             raise ValueError("must be one of: 1, 2")
         return value
 
-    @field_validator("text")
+    @field_validator("text", mode="before")
     @classmethod
-    def nonempty_text(cls, value: str) -> str:
+    def nonempty_text(cls, value: Any) -> str:
+        if not isinstance(value, str):
+            raise ValueError("must be a string")
         value = value.strip()
         if not 1 <= len(value) <= 1000:
             raise ValueError("length must be from 1 to 1000 after trim")
@@ -89,9 +202,15 @@ class StatusChange:
 
 
 def validate_positive_id(raw_id: str, field: str = "id") -> int:
-    if not isinstance(raw_id, str) or not raw_id.isascii() or not raw_id.isdigit() or int(raw_id) < 1:
+    """Validate that a path id is a positive signed 64-bit SQLite integer."""
+    if not isinstance(raw_id, str) or not raw_id.isascii() or not raw_id.isdigit():
         raise SchemaValidationError(field, "must be a positive integer")
-    return int(raw_id)
+    value = int(raw_id)
+    if value < 1 or value > MAX_SQLITE_INT:
+        raise SchemaValidationError(
+            field, "must be a positive 64-bit integer"
+        )
+    return value
 
 
 def _payload(value: object, allowed: frozenset[str]) -> dict[str, Any]:
@@ -169,3 +288,41 @@ def validate_status_change(value: object) -> StatusChange:
     if not isinstance(result, str) or result not in ALLOWED_STATUSES:
         raise SchemaValidationError("status", "must be one of: DRAFT, IN_REVIEW, PUBLISHED")
     return StatusChange(status=result)  # type: ignore[arg-type]
+
+
+_QUERY_REASONS = {
+    "status": "must be one of: DRAFT, IN_REVIEW, PUBLISHED",
+    "priority": "must be one of: low, normal, high",
+}
+
+
+def format_validation_error(exc: RequestValidationError) -> dict[str, str]:
+    """Convert FastAPI RequestValidationError into contract {'field', 'reason'}."""
+    errors = exc.errors()
+    if not errors:
+        return {"field": "request", "reason": "invalid request"}
+
+    first = errors[0]
+    err_type = str(first.get("type", ""))
+    loc = tuple(first.get("loc", ()))
+    raw_msg = str(first.get("msg", "invalid value"))
+
+    if err_type == "json_invalid":
+        return {"field": "request", "reason": "invalid JSON body"}
+
+    if loc in {("body",), ()}:
+        if err_type in {"model_type", "dict_type"}:
+            return {"field": "request", "reason": "body must be a JSON object"}
+        reason = raw_msg.removeprefix("Value error, ")
+        return {"field": "request", "reason": reason}
+
+    field = str(loc[-1])
+    if err_type == "extra_forbidden":
+        return {"field": field, "reason": "field is not allowed"}
+    if err_type == "missing":
+        return {"field": field, "reason": "field is required"}
+    if loc and loc[0] == "query" and field in _QUERY_REASONS:
+        return {"field": field, "reason": _QUERY_REASONS[field]}
+
+    reason = raw_msg.removeprefix("Value error, ")
+    return {"field": field, "reason": reason}

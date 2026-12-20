@@ -1,28 +1,41 @@
-"""Business operations for articles and comments."""
+"""Business operations for editors, articles, and comments."""
 
 from __future__ import annotations
 
-import sqlite3
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from app.database import connect, fetch_article_by_id, insert_article
+from app.database import (
+    fetch_all_articles,
+    fetch_all_editors,
+    fetch_article_by_id,
+    fetch_comments_by_article_id,
+    insert_article,
+    insert_comment,
+    update_article_fields,
+    update_article_status,
+)
 from app.schemas import (
     ArticleCreate,
     ArticlePatch,
     ArticleResponse,
+    EditorResponse,
     SchemaValidationError,
     StatusChange,
 )
 
-ALLOWED_STATUS_TRANSITIONS = {"DRAFT": frozenset({"DRAFT", "IN_REVIEW", "PUBLISHED"}), "IN_REVIEW": frozenset({"IN_REVIEW", "PUBLISHED"}), "PUBLISHED": frozenset({"PUBLISHED"})}
-_COLUMNS = "id, title, draft, status, priority, editor_id, created_at"
-_ASSIGNMENTS = {"title": "title = ?", "draft": "draft = ?", "priority": "priority = ?", "editor_id": "editor_id = ?"}
+ALLOWED_STATUS_TRANSITIONS = {
+    "DRAFT": frozenset({"DRAFT", "IN_REVIEW", "PUBLISHED"}),
+    "IN_REVIEW": frozenset({"IN_REVIEW", "PUBLISHED"}),
+    "PUBLISHED": frozenset({"PUBLISHED"}),
+}
 
 
 class ArticleNotFoundError(LookupError):
+    """Domain error raised when an article with the requested id does not exist."""
+
     def __init__(self, article_id: int) -> None:
         self.article_id = article_id
 
@@ -31,6 +44,8 @@ class ArticleNotFoundError(LookupError):
 
 
 class ArticleConflictError(ValueError):
+    """Domain error raised on disallowed status transition or editing PUBLISHED."""
+
     def __init__(self, field: str, reason: str) -> None:
         self.field, self.reason = field, reason
 
@@ -38,85 +53,108 @@ class ArticleConflictError(ValueError):
         return {"field": self.field, "reason": self.reason}
 
 
-def _article(row: sqlite3.Row) -> ArticleResponse:
-    return ArticleResponse(**dict(row))
-
-
 def _timestamp() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def matches_status(article: Mapping[str, Any], value: str | None) -> bool:
+    """Return True if value is None or strictly matches article['status']."""
+    return value is None or article["status"] == value
+
+
+def matches_priority(article: Mapping[str, Any], value: str | None) -> bool:
+    """Return True if value is None or strictly matches article['priority']."""
+    return value is None or article["priority"] == value
+
+
+def list_editors(db_path: str | Path) -> list[EditorResponse]:
+    """Return the fixed editor directory ordered by id."""
+    return [EditorResponse(**row) for row in fetch_all_editors(db_path)]
+
+
 def create_article(db_path: str | Path, payload: ArticleCreate) -> ArticleResponse:
-    return ArticleResponse(**insert_article(db_path, title=payload.title, draft=payload.draft, status="DRAFT", priority=payload.priority, editor_id=payload.editor_id, created_at=_timestamp()))
+    """Create a new article with default status DRAFT and server UTC timestamp."""
+    record = insert_article(
+        db_path,
+        title=payload.title,
+        draft=payload.draft,
+        status="DRAFT",
+        priority=payload.priority,
+        editor_id=payload.editor_id,
+        created_at=_timestamp(),
+    )
+    return ArticleResponse(**record)
 
 
-def list_articles(db_path: str | Path, status: str | None = None, priority: str | None = None) -> list[ArticleResponse]:
-    clauses, values = [], []
-    if status is not None:
-        clauses.append("status = ?")
-        values.append(status)
-    if priority is not None:
-        clauses.append("priority = ?")
-        values.append(priority)
-    query = f"SELECT {_COLUMNS} FROM articles" + (" WHERE " + " AND ".join(clauses) if clauses else "") + " ORDER BY id"
-    with connect(db_path) as connection:
-        return [_article(row) for row in connection.execute(query, values).fetchall()]
+def list_articles(
+    db_path: str | Path,
+    status: str | None = None,
+    priority: str | None = None,
+) -> list[ArticleResponse]:
+    """Return articles ordered by ascending id filtered with logical AND."""
+    rows = fetch_all_articles(db_path)
+    filtered = [
+        row
+        for row in rows
+        if matches_status(row, status) and matches_priority(row, priority)
+    ]
+    return [ArticleResponse(**row) for row in filtered]
 
 
 def get_article(db_path: str | Path, article_id: int) -> ArticleResponse:
+    """Return a single article by id or raise ArticleNotFoundError."""
     row = fetch_article_by_id(db_path, article_id)
     if row is None:
         raise ArticleNotFoundError(article_id)
     return ArticleResponse(**row)
 
 
-def patch_article(db_path: str | Path, article_id: int, patch: ArticlePatch) -> ArticleResponse:
-    with connect(db_path) as connection:
-        row = connection.execute(f"SELECT {_COLUMNS} FROM articles WHERE id = ?", (article_id,)).fetchone()
-        if row is None:
-            raise ArticleNotFoundError(article_id)
-        if row["status"] == "PUBLISHED":
-            raise ArticleConflictError("status", "published article cannot be edited")
-        if "editor_id" in patch.updates and patch.updates["editor_id"] is not None and connection.execute("SELECT id FROM editors WHERE id = ?", (patch.updates["editor_id"],)).fetchone() is None:
-            raise SchemaValidationError("editor_id", "must be one of: 1, 2, null")
-        if all(row[k] == v for k, v in patch.updates.items()):
-            return _article(row)
-        connection.execute(f"UPDATE articles SET {', '.join(_ASSIGNMENTS[k] for k in patch.updates)} WHERE id = ?", [*patch.updates.values(), article_id])
-        updated = connection.execute(f"SELECT {_COLUMNS} FROM articles WHERE id = ?", (article_id,)).fetchone()
-    assert updated is not None
-    return _article(updated)
+def patch_article(
+    db_path: str | Path, article_id: int, patch: ArticlePatch
+) -> ArticleResponse:
+    """Apply validated partial changes atomically inside one transaction."""
+    outcome, data = update_article_fields(db_path, article_id, patch.updates)
+    if outcome == "not_found":
+        raise ArticleNotFoundError(article_id)
+    if outcome == "published":
+        raise ArticleConflictError("status", "published article cannot be edited")
+    if outcome == "invalid_editor":
+        raise SchemaValidationError("editor_id", "must be one of: 1, 2, null")
+    assert data is not None
+    return ArticleResponse(**data)
 
 
-def change_article_status(db_path: str | Path, article_id: int, change: StatusChange) -> ArticleResponse:
-    with connect(db_path) as connection:
-        row = connection.execute(f"SELECT {_COLUMNS} FROM articles WHERE id = ?", (article_id,)).fetchone()
-        if row is None:
-            raise ArticleNotFoundError(article_id)
-        if change.status == row["status"]:
-            return _article(row)
-        if change.status not in ALLOWED_STATUS_TRANSITIONS[row["status"]]:
-            raise ArticleConflictError("status", f"transition from {row['status']} to {change.status} is not allowed")
-        connection.execute("UPDATE articles SET status = ? WHERE id = ? AND status = ?", (change.status, article_id, row["status"]))
-        updated = connection.execute(f"SELECT {_COLUMNS} FROM articles WHERE id = ?", (article_id,)).fetchone()
-    assert updated is not None
-    return _article(updated)
+def change_article_status(
+    db_path: str | Path, article_id: int, change: StatusChange
+) -> ArticleResponse:
+    """Change article status inside one BEGIN IMMEDIATE transaction."""
+    outcome, data = update_article_status(
+        db_path, article_id, change.status, ALLOWED_STATUS_TRANSITIONS
+    )
+    if outcome == "not_found":
+        raise ArticleNotFoundError(article_id)
+    if outcome == "forbidden_transition":
+        raise ArticleConflictError(
+            "status",
+            f"transition from {data} to {change.status} is not allowed",
+        )
+    assert isinstance(data, dict)
+    return ArticleResponse(**data)
 
 
-def create_comment(db_path: str | Path, article_id: int, author_id: int, text: str) -> dict[str, Any]:
-    with connect(db_path) as connection:
-        if connection.execute("SELECT 1 FROM articles WHERE id = ?", (article_id,)).fetchone() is None:
-            raise ArticleNotFoundError(article_id)
-        created_at = _timestamp()
-        cursor = connection.execute("INSERT INTO comments (article_id, author_id, text, created_at) VALUES (?, ?, ?, ?)", (article_id, author_id, text, created_at))
-        return {"id": cursor.lastrowid, "article_id": article_id, "author_id": author_id, "text": text, "created_at": created_at}
+def create_comment(
+    db_path: str | Path, article_id: int, author_id: int, text: str
+) -> dict[str, Any]:
+    """Create a comment for an existing article (including PUBLISHED)."""
+    record = insert_comment(db_path, article_id, author_id, text, _timestamp())
+    if record is None:
+        raise ArticleNotFoundError(article_id)
+    return record
 
 
 def list_comments(db_path: str | Path, article_id: int) -> list[dict[str, Any]]:
-    with connect(db_path) as connection:
-        if connection.execute("SELECT 1 FROM articles WHERE id = ?", (article_id,)).fetchone() is None:
-            raise ArticleNotFoundError(article_id)
-        return [dict(row) for row in connection.execute("SELECT id, article_id, author_id, text, created_at FROM comments WHERE article_id = ? ORDER BY id", (article_id,)).fetchall()]
-
-
-def matches_priority(article: Mapping[str, Any], value: str | None) -> bool:
-    return value is None or article["priority"] == value
+    """List comments for an existing article ordered by ascending id."""
+    rows = fetch_comments_by_article_id(db_path, article_id)
+    if rows is None:
+        raise ArticleNotFoundError(article_id)
+    return rows

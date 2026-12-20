@@ -6,7 +6,7 @@
 
 ```mermaid
 erDiagram
-    EDITOR ||--o{ ARTICLE : "assigned to (0..1)"
+    EDITOR |o--o{ ARTICLE : "assigned to (0..1)"
     ARTICLE ||--o{ COMMENT : has
     EDITOR ||--o{ COMMENT : authors
 
