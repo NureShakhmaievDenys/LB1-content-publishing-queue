@@ -159,7 +159,10 @@ def update_article_fields(
     article_id: int,
     updates: Mapping[str, str | int | None],
 ) -> tuple[str, dict[str, Any] | None]:
-    """Atomically validate state and patch article fields inside one transaction."""
+    """M2 controlled mutation: non-atomic PATCH commits fields before editor check."""
+    non_editor_updates = {
+        key: value for key, value in updates.items() if key != "editor_id"
+    }
     with write_transaction(db_path) as connection:
         row = connection.execute(
             f"SELECT {ARTICLE_COLUMNS} FROM articles WHERE id = ?",
@@ -169,20 +172,38 @@ def update_article_fields(
             return ("not_found", None)
         if row["status"] == "PUBLISHED":
             return ("published", None)
-        if "editor_id" in updates and updates["editor_id"] is not None:
-            editor = connection.execute(
-                "SELECT id FROM editors WHERE id = ?",
-                (updates["editor_id"],),
-            ).fetchone()
-            if editor is None:
-                return ("invalid_editor", None)
-        if all(row[key] == value for key, value in updates.items()):
-            return ("ok", dict(row))
-        assignments = ", ".join(_PATCH_ASSIGNMENTS[key] for key in updates)
-        connection.execute(
-            f"UPDATE articles SET {assignments} WHERE id = ?",
-            [*updates.values(), article_id],
-        )
+        if non_editor_updates and not all(
+            row[key] == value for key, value in non_editor_updates.items()
+        ):
+            assignments = ", ".join(
+                _PATCH_ASSIGNMENTS[key] for key in non_editor_updates
+            )
+            connection.execute(
+                f"UPDATE articles SET {assignments} WHERE id = ?",
+                [*non_editor_updates.values(), article_id],
+            )
+
+    with write_transaction(db_path) as connection:
+        row = connection.execute(
+            f"SELECT {ARTICLE_COLUMNS} FROM articles WHERE id = ?",
+            (article_id,),
+        ).fetchone()
+        if row is None:
+            return ("not_found", None)
+        if "editor_id" in updates:
+            editor_id = updates["editor_id"]
+            if editor_id is not None:
+                editor = connection.execute(
+                    "SELECT id FROM editors WHERE id = ?",
+                    (editor_id,),
+                ).fetchone()
+                if editor is None:
+                    return ("invalid_editor", None)
+            if row["editor_id"] != editor_id:
+                connection.execute(
+                    "UPDATE articles SET editor_id = ? WHERE id = ?",
+                    (editor_id, article_id),
+                )
         updated = connection.execute(
             f"SELECT {ARTICLE_COLUMNS} FROM articles WHERE id = ?",
             (article_id,),

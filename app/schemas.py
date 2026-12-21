@@ -107,7 +107,11 @@ class ArticlePatchRequest(BaseModel):
     @field_validator("editor_id", mode="before")
     @classmethod
     def check_editor_id(cls, value: Any) -> int | None:
-        return _editor(value)
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("must be one of: 1, 2, null")
+        return value
 
     @model_validator(mode="after")
     def check_not_empty(self) -> ArticlePatchRequest:
