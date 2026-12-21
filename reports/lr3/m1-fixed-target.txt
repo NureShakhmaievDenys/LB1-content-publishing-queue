@@ -1,0 +1,19 @@
+============================= test session starts =============================
+platform win32 -- Python 3.14.4, pytest-9.2.0, pluggy-1.7.0 -- D:\NURE\ШіУпІ\Лб1\LB1-content-publishing-queue\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\desti\AppData\Local\Temp\claude\s\829598446934\scratchpad\fix-a
+plugins: anyio-4.16.0
+collecting ... collected 10 items
+
+tests/test_articles.py::test_status_transition_matrix_3x3[DRAFT-DRAFT-200] PASSED [ 10%]
+tests/test_articles.py::test_status_transition_matrix_3x3[DRAFT-IN_REVIEW-200] PASSED [ 20%]
+tests/test_articles.py::test_status_transition_matrix_3x3[DRAFT-PUBLISHED-200] PASSED [ 30%]
+tests/test_articles.py::test_status_transition_matrix_3x3[IN_REVIEW-DRAFT-409] PASSED [ 40%]
+tests/test_articles.py::test_status_transition_matrix_3x3[IN_REVIEW-IN_REVIEW-200] PASSED [ 50%]
+tests/test_articles.py::test_status_transition_matrix_3x3[IN_REVIEW-PUBLISHED-200] PASSED [ 60%]
+tests/test_articles.py::test_status_transition_matrix_3x3[PUBLISHED-DRAFT-409] PASSED [ 70%]
+tests/test_articles.py::test_status_transition_matrix_3x3[PUBLISHED-IN_REVIEW-409] PASSED [ 80%]
+tests/test_articles.py::test_status_transition_matrix_3x3[PUBLISHED-PUBLISHED-200] PASSED [ 90%]
+tests/test_lr3_t1.py::test_own02_editorial_lifecycle_and_comment_survive_restart PASSED [100%]
+
+============================= 10 passed in 0.74s ==============================

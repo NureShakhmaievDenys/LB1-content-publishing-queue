@@ -41,3 +41,34 @@ T0 і T1 виявляють M1 тестами `test_status_transition_matrix_3x3
 
 Логи: `m1-r0-control.txt`, `m1-r0-t0.txt`, `m1-r0-t1.txt`, `m1-mutant-control.txt`,
 `m1-mutant-t0.txt`, `m1-mutant-t1.txt`.
+
+## Гіпотеза та висновок
+
+- **Симптом:** `PATCH /articles/{id}/status` для `PUBLISHED` повертає `200` замість `409`, а GET показує новий статус.
+- **Порушено:** FR-04, AC-04-02, D-01 (`PUBLISHED` — фінальний стан).
+- **Гіпотеза (сформульована AI на запит учасника, а не самостійно):** `update_article_status` у `app/database.py` порівнює новий статус із дозволеними для поточного; отже, зайві значення є в рядку `PUBLISHED` таблиці `ALLOWED_STATUS_TRANSITIONS` у `app/services.py`.
+- **Підтвердження:** зміна лише цього рядка повертає `409`, а ті самі тести проходять.
+
+## Виправлення зі Skill `tracker-slice` v1 (зріз B)
+
+Режим: Claude Code, агентний; `SKILL.md` і `slices.md` v1 прочитано вручну, автоактивації не було.
+Коміт `45496f0`:
+
+```diff
+-    "PUBLISHED": frozenset({"DRAFT", "IN_REVIEW", "PUBLISHED"}),
++    "PUBLISHED": frozenset({"PUBLISHED"}),
+```
+
+Після патча `app/` і `tests/` збігаються з R0; тести та їхні очікування не змінювалися.
+
+## Fail → fix → pass
+
+| Перевірка | R0 `e904b85` | M1 `0152e15` | Після виправлення `45496f0` |
+|---|---|---|---|
+| PUBLISHED → DRAFT / IN_REVIEW | `409` / `409` | `200` / `200` | `409` / `409` |
+| Статус після GET | `PUBLISHED` | `DRAFT` / `IN_REVIEW` | `PUBLISHED` |
+| Матриця 3×3 і `own02` | passed | 3 failed | 10 passed |
+| Повний T1 | 187 passed | 3 failed, 184 passed | 187 passed, повторно 187 passed |
+
+Ruff: `All checks passed!`. Логи: `m1-fixed-control.txt`, `m1-fixed-target.txt`,
+`m1-fixed-t1-run1.txt`, `m1-fixed-t1-run2.txt`, `m1-fixed-ruff.txt`. Перевірки запускав агент.
