@@ -1,6 +1,6 @@
 # Mini Content Publishing Queue
 
-Локальний REST-сервіс для ведення черги редакційних матеріалів. У ЛР1 підготовлено специфікацію, а в ЛР2 реалізується API з SQLite і тестами.
+Локальний REST-сервіс для ведення черги редакційних матеріалів. Реалізовано SQLite API, автоматичні тести й офлайн-рекомендації triage для Article.
 
 ## Локальний запуск
 
@@ -19,9 +19,10 @@ python -m uvicorn app.main:app --reload --host 127.0.0.1
 ```powershell
 python -m pytest -q
 python -m ruff check app tests --select E4,E7,E9,F,I
+python scripts/evaluate_triage.py
 ```
 
-Тести використовують окрему тимчасову SQLite-базу й не торкаються `data/app.db`.
+Тести використовують окрему тимчасову SQLite-базу й не торкаються `data/app.db`. `POST /articles/{id}/triage` не потребує ключа API або інтернету: за замовчуванням застосовуються локальні правила й `data/category_cards.json`.
 
 ## Що здати
 

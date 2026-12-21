@@ -21,6 +21,7 @@ def create_app(
     db_path: str | Path = DEFAULT_DB_PATH,
     *,
     init_db: bool = True,
+    triage_mode: str = "disabled",
 ) -> FastAPI:
     """Build an application bound to the supplied SQLite database path."""
     database_path = Path(db_path)
@@ -37,6 +38,11 @@ def create_app(
         lifespan=lifespan,
     )
     application.state.db_path = database_path
+    # The lab uses only deterministic offline providers.  No network call or
+    # secret is needed to obtain a recommendation.
+    application.state.triage_mode = triage_mode
+    application.state.triage_mock_response = None
+    application.state.triage_mock_error = None
 
     @application.exception_handler(RequestValidationError)
     async def validation_exception_handler(

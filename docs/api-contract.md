@@ -37,6 +37,7 @@
 | `PATCH /articles/{id}/status` | StatusChange | `200` Article | `404`, `409`, `422` |
 | `POST /articles/{id}/comments` | CommentCreate | `201` Comment | `404`, `422` |
 | `GET /articles/{id}/comments` | positive integer id | `200` Comment[] | `404`, `422` |
+| `POST /articles/{id}/triage` | positive integer id, без тіла | `200` TriageResponse | `404`, `422` |
 
 ## GET /health
 
@@ -165,3 +166,26 @@ Content-Type: application/json
 ## GET /articles/{id}/comments
 
 `id` — додатне ціле. Успіх — `200 OK` з Comment[] у порядку створення за зростанням id; порожній список допустимий. `404` — Article відсутній; `422` — невалідний id.
+
+## POST /articles/{id}/triage
+
+Формує рекомендацію для наявного Article за його `title` і `draft`. Тіло запиту не передається. Endpoint **не** змінює Article, його `priority`, статус, редактора або коментарі.
+
+```json
+{
+  "article_id": 12,
+  "suggestion": {"category": "backend", "priority": "high", "summary": "API повертає HTTP 500."},
+  "source": "rule_based",
+  "fallback_used": true,
+  "error_code": "disabled",
+  "needs_review": true,
+  "selected_card_ids": ["C-BACKEND"],
+  "retrieved_card_ids": ["C-BACKEND"],
+  "provider_calls": 0,
+  "latency_ms": 0
+}
+```
+
+`category` має одне зі значень `frontend`, `backend`, `account`, `other`; triage-пріоритет — `low`, `medium` або `high` і є рекомендацією, а не полем Article. `summary` після trim має 1–160 символів. `source` дорівнює `rule_based` для локальних правил або `mock` для валідної тестової відповіді. `error_code` може бути `disabled`, `timeout`, `unavailable`, `invalid_output` або `null`. Усі відповіді потребують перевірки людиною (`needs_review: true`).
+
+Якщо Article не існує, повертається стандартний `404` і provider не викликається. Некоректний id повертає `422`.

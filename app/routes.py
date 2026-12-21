@@ -15,6 +15,7 @@ from app.schemas import (
     EditorResponse,
     SchemaValidationError,
     StatusChangeRequest,
+    TriageResponse,
     validate_positive_id,
 )
 from app.services import (
@@ -29,6 +30,7 @@ from app.services import (
     list_editors,
     patch_article,
 )
+from app.triage import recommend_article
 
 router = APIRouter()
 
@@ -138,3 +140,18 @@ def list_comments_route(id: str, request: Request) -> list[dict]:
         return list_comments(request.app.state.db_path, _id(id))
     except ArticleNotFoundError as exc:
         raise _not_found(exc) from exc
+
+
+@router.post("/articles/{id}/triage", response_model=TriageResponse)
+def triage_article_route(id: str, request: Request) -> TriageResponse:
+    """Return a review-only recommendation without modifying stored data."""
+    try:
+        article = get_article(request.app.state.db_path, _id(id))
+    except ArticleNotFoundError as exc:
+        raise _not_found(exc) from exc
+    return recommend_article(
+        article,
+        mode=request.app.state.triage_mode,
+        mock_response=request.app.state.triage_mock_response,
+        mock_error=request.app.state.triage_mock_error,
+    )

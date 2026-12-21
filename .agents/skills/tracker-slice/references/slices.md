@@ -1,4 +1,4 @@
-# Зрізи Mini Content Publishing Queue (v1)
+# Зрізи Mini Content Publishing Queue (v2)
 
 ## A. Створення й читання Article
 
@@ -23,3 +23,10 @@
 - Дозволені файли: `app/services.py`, `app/routes.py`, `app/database.py`, `tests/test_articles.py`, `tests/test_experiment.py`.
 - Читати: `docs/api-contract.md` — GET `/articles`; `docs/requirements.md` — FR-02, US-02; `docs/lab-02.md` — розділ «Мікроексперимент».
 - Сценарії: T12 — фільтр `status`; T13 — фільтр `priority`; T14 — логічне AND і порожній результат; T15 — `matches_status`; T16 — `matches_priority`.
+
+## E. Recommendation triage
+
+- Дозволені файли: `app/triage.py`, `app/schemas.py`, `app/routes.py`, `tests/test_triage.py`, `data/category_cards.json`.
+- Читати: `docs/api-contract.md` — POST `/articles/{id}/triage`; `docs/requirements.md` — FR-08, NFR-05, US-08.
+- Сценарії: T17 — disabled fallback; T18 — strict mock JSON; T19 — timeout/unavailable/invalid output; T20 — 404 без provider-виклику; T21 — незмінність Article і Comment.
+- Заборонено: зовнішня мережа, секрети, автоматична зміна Article або Comment. Максимум дві картки, raw provider output до 4096 UTF-8 байт.

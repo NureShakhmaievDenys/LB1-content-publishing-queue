@@ -23,6 +23,8 @@ MAX_SQLITE_INT = (1 << 63) - 1
 
 PriorityLiteral = Literal["low", "normal", "high"]
 StatusLiteral = Literal["DRAFT", "IN_REVIEW", "PUBLISHED"]
+TriageCategoryLiteral = Literal["frontend", "backend", "account", "other"]
+TriagePriorityLiteral = Literal["low", "medium", "high"]
 
 
 class SchemaValidationError(ValueError):
@@ -189,6 +191,38 @@ class CommentResponse(BaseModel):
     author_id: int
     text: str
     created_at: str
+
+
+class TriageSuggestion(BaseModel):
+    """Strict, provider-independent recommendation payload."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    category: TriageCategoryLiteral
+    priority: TriagePriorityLiteral
+    summary: StrictStr
+
+    @field_validator("summary")
+    @classmethod
+    def valid_summary(cls, value: str) -> str:
+        if not 1 <= len(value) <= 160:
+            raise ValueError("length must be from 1 to 160 after trim")
+        return value
+
+
+class TriageResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    article_id: int
+    suggestion: TriageSuggestion
+    source: Literal["mock", "rule_based"]
+    fallback_used: bool
+    error_code: Literal["timeout", "invalid_output", "unavailable", "disabled"] | None
+    needs_review: bool = True
+    selected_card_ids: list[str]
+    retrieved_card_ids: list[str]
+    provider_calls: int
+    latency_ms: int
 
 
 @dataclass(frozen=True)

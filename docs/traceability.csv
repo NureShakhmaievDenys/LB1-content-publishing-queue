@@ -6,3 +6,4 @@ FR-04,US-04 AC-04-01 AC-04-02,Service; PATCH /articles/{id}/status,test_status_t
 FR-05,US-05 AC-05-01 AC-05-02,Schemas Service Database; PATCH /articles/{id}; GET /editors,test_patch_assigns_and_unassigns_editor; test_ai05_patch_noop_does_not_write_to_database
 FR-06,US-06 AC-06-01 AC-06-02,Routes Schemas Service Database; POST and GET /articles/{id}/comments,test_create_comment_with_author; test_ai08_comment_validation_and_apostrophe_on_published_article
 FR-07,US-07 AC-07-01 AC-07-02,Database Routes; GET /health; all write endpoints,test_data_survives_restart; test_ai06_write_transaction_rolls_back_on_error
+FR-08,US-08 AC-08-01 AC-08-02 AC-08-03,Routes Schemas Triage; POST /articles/{id}/triage,test_triage_disabled_uses_rules_and_does_not_change_article_or_comments; test_triage_mock_invalid_output_falls_back; test_triage_missing_article_has_no_provider_attempt
