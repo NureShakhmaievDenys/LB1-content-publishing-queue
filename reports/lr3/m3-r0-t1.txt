@@ -1,0 +1,11 @@
+# code: e904b85 (r0); tests: T1 = e904b85 tests/ + a86ed85 tests/test_lr3_t1.py
+........................................................................ [ 38%]
+........................................................................ [ 77%]
+...........................................                              [100%]
+============================== warnings summary ===============================
+.venv\Lib\site-packages\starlette\testclient.py:36
+  D:\SHIUP\LB1-content-publishing-queue\.venv\Lib\site-packages\starlette\testclient.py:36: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+187 passed, 1 warning in 12.78s
