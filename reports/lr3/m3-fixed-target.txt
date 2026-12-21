@@ -1,0 +1,5 @@
+# code: 91bbdeb (fixed); target tests from T1 (a86ed85), unchanged
+tests/test_lr3_t1.py::test_ai01_title_and_draft_with_apostrophe_roundtrip[apostrophe] PASSED [ 33%]
+tests/test_lr3_t1.py::test_ai01_title_and_draft_with_apostrophe_roundtrip[sql-like-payload] PASSED [ 66%]
+tests/test_lr3_t1.py::test_own02_editorial_lifecycle_and_comment_survive_restart PASSED [100%]
+======================== 3 passed, 1 warning in 0.46s =========================

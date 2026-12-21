@@ -1,0 +1,7 @@
+# OWN-05 (written after T1 freeze), code: 91bbdeb (fixed, app/ == R0 e904b85)
+1 passed, 1 warning in 0.26s
+# OWN-05, code: 263f375 (M3 mutant)
+1 passed, 1 warning in 0.23s
+# OWN-05, sanity check: local uncommitted copy that doubles apostrophes before the UPDATE (ORM-style M3), not a team mutation
+E   assert "O''Brien''s column" == "O'Brien's column"
+1 failed, 1 warning in 0.22s

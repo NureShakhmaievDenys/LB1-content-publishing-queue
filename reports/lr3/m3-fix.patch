@@ -1,0 +1,19 @@
+diff --git a/app/database.py b/app/database.py
+index 2d62136..bcf75a4 100644
+--- a/app/database.py
++++ b/app/database.py
+@@ -111,11 +111,11 @@ def insert_article(
+     """Insert a new article in a single BEGIN IMMEDIATE transaction."""
+     with write_transaction(db_path) as connection:
+         cursor = connection.execute(
+-            f"""
++            """
+             INSERT INTO articles (title, draft, status, priority, editor_id, created_at)
+-            VALUES ('{title}', ?, ?, ?, ?, ?)
++            VALUES (?, ?, ?, ?, ?, ?)
+             """,
+-            (draft, status, priority, editor_id, created_at),
++            (title, draft, status, priority, editor_id, created_at),
+         )
+         article_id = cursor.lastrowid
+         row = connection.execute(
