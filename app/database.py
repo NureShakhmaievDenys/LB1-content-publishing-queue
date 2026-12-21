@@ -111,11 +111,11 @@ def insert_article(
     """Insert a new article in a single BEGIN IMMEDIATE transaction."""
     with write_transaction(db_path) as connection:
         cursor = connection.execute(
-            f"""
+            """
             INSERT INTO articles (title, draft, status, priority, editor_id, created_at)
-            VALUES ('{title}', ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (draft, status, priority, editor_id, created_at),
+            (title, draft, status, priority, editor_id, created_at),
         )
         article_id = cursor.lastrowid
         row = connection.execute(
