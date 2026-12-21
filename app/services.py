@@ -29,7 +29,7 @@ from app.schemas import (
 ALLOWED_STATUS_TRANSITIONS = {
     "DRAFT": frozenset({"DRAFT", "IN_REVIEW", "PUBLISHED"}),
     "IN_REVIEW": frozenset({"IN_REVIEW", "PUBLISHED"}),
-    "PUBLISHED": frozenset({"DRAFT", "IN_REVIEW", "PUBLISHED"}),
+    "PUBLISHED": frozenset({"PUBLISHED"}),
 }
 
 
