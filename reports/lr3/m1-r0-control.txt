@@ -1,0 +1,6 @@
+setup PUBLISHED: 200 PUBLISHED
+PATCH PUBLISHED -> DRAFT: 409 {'detail': {'field': 'status', 'reason': 'transition from PUBLISHED to DRAFT is not allowed'}}
+GET: 200 PUBLISHED
+setup PUBLISHED: 200 PUBLISHED
+PATCH PUBLISHED -> IN_REVIEW: 409 {'detail': {'field': 'status', 'reason': 'transition from PUBLISHED to IN_REVIEW is not allowed'}}
+GET: 200 PUBLISHED

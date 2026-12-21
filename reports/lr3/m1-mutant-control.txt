@@ -1,0 +1,6 @@
+setup PUBLISHED: 200 PUBLISHED
+PATCH PUBLISHED -> DRAFT: 200 {'id': 1, 'title': 'Control article', 'draft': '', 'status': 'DRAFT', 'priority': 'normal', 'editor_id': None, 'created_at': '2026-12-21T11:40:51Z'}
+GET: 200 DRAFT
+setup PUBLISHED: 200 PUBLISHED
+PATCH PUBLISHED -> IN_REVIEW: 200 {'id': 1, 'title': 'Control article', 'draft': '', 'status': 'IN_REVIEW', 'priority': 'normal', 'editor_id': None, 'created_at': '2026-12-21T11:40:51Z'}
+GET: 200 IN_REVIEW

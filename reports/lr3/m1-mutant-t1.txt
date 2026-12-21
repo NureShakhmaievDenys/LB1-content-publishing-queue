@@ -1,0 +1,24 @@
+.................................................FF..................... [ 38%]
+........................................................................ [ 77%]
+..........................................F                              [100%]
+================================== FAILURES ===================================
+___________ test_status_transition_matrix_3x3[PUBLISHED-DRAFT-409] ____________
+tests\test_articles.py:457: in test_status_transition_matrix_3x3
+    assert response.status_code == expected_code
+E   assert 200 == 409
+E    +  where 200 = <Response [200 OK]>.status_code
+_________ test_status_transition_matrix_3x3[PUBLISHED-IN_REVIEW-409] __________
+tests\test_articles.py:457: in test_status_transition_matrix_3x3
+    assert response.status_code == expected_code
+E   assert 200 == 409
+E    +  where 200 = <Response [200 OK]>.status_code
+_________ test_own02_editorial_lifecycle_and_comment_survive_restart __________
+tests\test_lr3_t1.py:378: in test_own02_editorial_lifecycle_and_comment_survive_restart
+    assert conflict.status_code == 409
+E   assert 200 == 409
+E    +  where 200 = <Response [200 OK]>.status_code
+=========================== short test summary info ===========================
+FAILED tests/test_articles.py::test_status_transition_matrix_3x3[PUBLISHED-DRAFT-409]
+FAILED tests/test_articles.py::test_status_transition_matrix_3x3[PUBLISHED-IN_REVIEW-409]
+FAILED tests/test_lr3_t1.py::test_own02_editorial_lifecycle_and_comment_survive_restart
+3 failed, 184 passed in 7.59s
